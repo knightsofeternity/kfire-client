@@ -308,6 +308,18 @@ async fn poll_until_linked(
     }
 }
 
+/// Opens the folder holding KFIRE's log files, for a member to send them
+/// when something goes wrong.
+#[tauri::command]
+fn open_logs(app: tauri::AppHandle) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    let dir = app.path().app_log_dir().map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    app.opener()
+        .open_path(dir.to_string_lossy(), None::<&str>)
+        .map_err(|e| e.to_string())
+}
+
 /// Unlinks one server: stops its session, best-effort server-side token
 /// revocation, and drops its local data.
 #[tauri::command]
@@ -1008,6 +1020,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             start_link,
             unlink_server,
+            open_logs,
             get_state,
             set_global_status,
             set_server_status,

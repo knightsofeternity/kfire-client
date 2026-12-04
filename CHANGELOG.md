@@ -7,6 +7,20 @@ Release, so every version MUST have its own section here before it is tagged.
 The release build fails when one is missing, which is deliberate: publishing a
 version under the previous one's notes has already happened once.
 
+## 0.9.2
+
+### Fixes and a logs button
+
+- **KFIRE Guilde 0.2.1.** The profile form (`/ke profil`) refused a main
+  character with a space in its name, while WoW: Forever allows two-word
+  names. It now accepts them.
+- **Open the logs folder.** Settings has a new *Logs* section: one click opens
+  the folder holding `KFIRE.log`, to send it along when something goes wrong.
+- The KFIRE presence addon declares the current retail interface (12.1.7), so
+  WoW no longer lists it as out of date.
+- First version delivered by the automatic update: clients in 0.9.1 install it
+  on their own, once the game is closed.
+
 ## 0.9.1
 
 ### KFIRE now updates itself

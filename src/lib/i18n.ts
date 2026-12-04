@@ -52,6 +52,9 @@ const en = {
   "set.ignored": "Ignored games",
   "set.noIgnored": "No ignored game.",
   "set.reenable": "Re-enable",
+  "set.logs": "Logs",
+  "set.logsHelp": "Something went wrong? Send the KFIRE.log file from this folder.",
+  "set.openLogs": "Open the folder",
 
   "game.pip.on": "Active",
   "game.pip.todo": "Needs setup",
@@ -197,6 +200,9 @@ const fr: Record<Key, string> = {
   "set.ignored": "Jeux ignorés",
   "set.noIgnored": "Aucun jeu ignoré.",
   "set.reenable": "Réactiver",
+  "set.logs": "Journaux",
+  "set.logsHelp": "Un souci ? Envoyez le fichier KFIRE.log de ce dossier.",
+  "set.openLogs": "Ouvrir le dossier",
 
   "game.pip.on": "Actif",
   "game.pip.todo": "À configurer",

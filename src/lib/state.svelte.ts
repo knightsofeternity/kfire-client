@@ -110,6 +110,14 @@ class AppState {
     }
   }
 
+  async openLogs() {
+    try {
+      await invoke("open_logs");
+    } catch (e) {
+      this.error = String(e);
+    }
+  }
+
   async toggleAutostart() {
     const next = !this.autostart;
     try {

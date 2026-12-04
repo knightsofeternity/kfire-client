@@ -58,4 +58,10 @@
       </div>
     {/each}
   {/if}
+
+  <h2>{t("set.logs")}</h2>
+  <div class="card row">
+    <div class="grow muted small">{t("set.logsHelp")}</div>
+    <button class="mini" onclick={() => app.openLogs()}>{t("set.openLogs")}</button>
+  </div>
 </section>
