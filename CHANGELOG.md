@@ -7,6 +7,20 @@ Release, so every version MUST have its own section here before it is tagged.
 The release build fails when one is missing, which is deliberate: publishing a
 version under the previous one's notes has already happened once.
 
+## 0.10.1
+
+### Appel d'Alliance 1.0.2
+
+- **Minimap button on the edge.** It sat inside the larger minimap of the
+  current client; it now follows the minimap's size. When another addon
+  provides LibDBIcon, the button registers there, so button bags (Minimap
+  Button Bag, MinimapButtonButton) collect it like any other.
+- **The welcome window waits.** It no longer opens over the resurrection
+  window: it waits until you are alive, out of combat and no game popup is
+  open, sits below the game's dialogs and has a *Plus tard* button.
+- The chat filter that hides coded messages is only set when the game forces
+  messages through the channel as text (option B).
+
 ## 0.10.0
 
 ### Guild raids in game
