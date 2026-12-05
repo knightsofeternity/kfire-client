@@ -9,9 +9,10 @@
 //! - Every scanner event goes through the SQLite queue first (see lib.rs);
 //!   this task drains its own server's queue whenever connected. Offline
 //!   resilience falls out naturally: no connection, no drain, events wait.
-//! - This task owns its server's token refresh: it is the only place that
-//!   server's refresh token is spent, which avoids racing the single-use
-//!   rotation.
+//! - This task owns its server's token refresh. The only other place that
+//!   spends a refresh token is `wow::raids`, after a 401 from the guild site;
+//!   both go through `api::REFRESH_LOCK`, so the single-use rotation is
+//!   never raced.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -99,20 +100,27 @@ impl WsTask {
             self.status("connecting", "");
 
             // --- fresh access token (refresh rotation) ----------------------
-            let Some(server) = self.db.get_server(&self.server_id) else {
-                self.status("logged_out", "");
-                return;
-            };
-            let access = match api.refresh(&server.refresh_token, &device_id).await {
-                Ok(tokens) => {
+            // Under the shared rotation lock: the raids module may refresh
+            // too (after a 401), and a refresh token is single-use.
+            let refreshed = {
+                let _rotation = crate::api::REFRESH_LOCK.lock().await;
+                let Some(server) = self.db.get_server(&self.server_id) else {
+                    self.status("logged_out", "");
+                    return;
+                };
+                let r = api.refresh(&server.refresh_token, &device_id).await;
+                if let Ok(tokens) = &r {
                     self.db
                         .update_server_refresh(&self.server_id, &tokens.refresh_token);
                     self.access_tokens
                         .lock()
                         .unwrap()
                         .insert(self.server_id.clone(), tokens.access_token.clone());
-                    tokens.access_token
                 }
+                r
+            };
+            let access = match refreshed {
+                Ok(tokens) => tokens.access_token,
                 Err(e) if e.is_definitive_rejection() => {
                     // The refresh token is dead (revoked, expired, rotated
                     // elsewhere): unlink this server, keeping its address.

@@ -3,7 +3,8 @@
 //!
 //! Next to the addon's own files the client writes `Propose.lua`, which
 //! carries the member's KFIRE username: the addon offers it in its profile
-//! form until the member has chosen a pseudo.
+//! form until the member has chosen a pseudo. It also writes `Raids.lua`, the
+//! guild raids of the site (see `super::raids`).
 
 use std::path::{Path, PathBuf};
 
@@ -12,7 +13,8 @@ pub const FOLDER: &str = "KFireGuilde";
 
 pub const TOC: &str = include_str!("../../../wow-addon/kfire-guilde/KFireGuilde/KFireGuilde.toc");
 
-/// Every Lua file the TOC loads, except `Propose.lua` which the client writes.
+/// Every Lua file the TOC loads, except `Propose.lua` and `Raids.lua` which the
+/// client writes.
 /// A test checks this list against the TOC.
 pub const LUA: &[(&str, &str)] = &[
     (
@@ -48,6 +50,10 @@ pub const LUA: &[(&str, &str)] = &[
         include_str!("../../../wow-addon/kfire-guilde/KFireGuilde/Evenements.lua"),
     ),
     (
+        "RaidsGuilde.lua",
+        include_str!("../../../wow-addon/kfire-guilde/KFireGuilde/RaidsGuilde.lua"),
+    ),
+    (
         "Presence.lua",
         include_str!("../../../wow-addon/kfire-guilde/KFireGuilde/Presence.lua"),
     ),
@@ -74,6 +80,11 @@ pub const LUA: &[(&str, &str)] = &[
 ];
 
 pub const PROPOSE: &str = "Propose.lua";
+
+/// The guild raids of the site, written by `super::raids` (not part of
+/// `files()`: its content changes every 15 minutes, the install must not
+/// count it as out of date).
+pub const RAIDS: &str = "Raids.lua";
 
 /// The Forever editions: the released one and the old beta.
 pub fn is_target(product: &str) -> bool {
@@ -141,7 +152,11 @@ mod tests {
             .map(str::trim)
             .filter(|l| l.ends_with(".lua") && !l.starts_with('#'))
             .collect();
-        let embedded: Vec<&str> = LUA.iter().map(|(n, _)| *n).chain([PROPOSE]).collect();
+        let embedded: Vec<&str> = LUA
+            .iter()
+            .map(|(n, _)| *n)
+            .chain([PROPOSE, RAIDS])
+            .collect();
         assert_eq!(
             listed, embedded,
             "the TOC and the embedded files must match, in order"
@@ -174,7 +189,7 @@ mod tests {
         let f = files(Some(16002), Some("Oura"));
         let toc = &f.iter().find(|(n, _)| n == "KFireGuilde.toc").unwrap().1;
         assert!(toc.contains("## Interface: 16002\n"));
-        assert!(toc.ends_with("Propose.lua\n"));
+        assert!(toc.contains("\nPropose.lua\n") && toc.ends_with("\nRaids.lua\n"));
         assert!(f
             .iter()
             .any(|(n, c)| n == ".kfire" && c.contains("KFIRE client")));

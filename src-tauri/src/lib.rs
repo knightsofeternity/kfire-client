@@ -1118,6 +1118,10 @@ pub fn run() {
                 });
             }
 
+            // Guild raids of the site, for members of kfire.guilde-ke.fr: the
+            // list goes into KFIRE Guilde, the sign-ups made in game go up.
+            crate::wow::raids::spawn(db.clone(), state.access_tokens.clone());
+
             // --- scanner events → SQLite queue → WS tasks ----------------------
             let queue_db = db.clone();
             let queue_notify = state.queue_notify.clone();

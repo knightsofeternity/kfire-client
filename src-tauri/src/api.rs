@@ -109,6 +109,11 @@ fn device_name() -> String {
     sysinfo::System::host_name().unwrap_or_else(|| "KFIRE Desktop".into())
 }
 
+/// Held while a refresh token is spent and its successor stored: a refresh
+/// token is single-use, and two tasks may need a fresh access token for the
+/// same server (the WebSocket session and `wow::raids`).
+pub static REFRESH_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 pub struct ApiClient {
     http: reqwest::Client,
     pub base_url: String,

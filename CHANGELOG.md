@@ -7,6 +7,24 @@ Release, so every version MUST have its own section here before it is tagged.
 The release build fails when one is missing, which is deliberate: publishing a
 version under the previous one's notes has already happened once.
 
+## 0.10.0
+
+### Guild raids in game
+
+- **KFIRE Guilde 0.3.0.** For members of kfire.guilde-ke.fr, the raids of the
+  guild site (www.guilde-ke.fr) show up in game: the Events page gets a *Raids
+  de la guilde* view with the date, the instance, the leader, how full each
+  role is and who signed up. Type `/ke raids`.
+- **Sign up from the game.** Pick a spec of your character's class, then
+  Inscrit, Remplaçant, Retard, Peut-être, Absent or Me retirer. Your choice
+  shows at once, and the client sends it to the site the next time the game
+  saves its data (a `/reload` or logging out). A change made since on the site
+  or on Discord wins over an older click in game.
+- The client fetches the raid list at start, every 15 minutes and right after
+  sending sign-ups. The game reads it when the interface loads (login or
+  `/reload`). *Lien du raid* shows the raid's address, ready to copy.
+- Members of other KFIRE servers see no change.
+
 ## 0.9.2
 
 ### Fixes and a logs button

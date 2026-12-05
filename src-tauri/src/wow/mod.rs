@@ -6,7 +6,9 @@
 //! In the Forever editions the client also installs KFIRE Guilde, the guild
 //! addon (`wow-addon/KFireGuilde`), and sends what it saved about the guild
 //! along with the /played, and Appel d'Alliance, the group call addon shared
-//! with Les Cassos de la Lumière (`wow-addon/appel-alliance`).
+//! with Les Cassos de la Lumière (`wow-addon/appel-alliance`). For members of
+//! kfire.guilde-ke.fr it also carries the guild raids of the site both ways
+//! (`raids`).
 
 pub mod addon;
 pub mod alliance_addon;
@@ -15,6 +17,7 @@ pub mod guild;
 pub mod guild_addon;
 pub mod install;
 pub mod paths;
+pub mod raids;
 pub mod savedvars;
 
 use std::path::{Path, PathBuf};
@@ -174,6 +177,19 @@ pub fn guild_enabled(db: &crate::db::Db) -> bool {
 
 pub fn alliance_enabled(db: &crate::db::Db) -> bool {
     enabled(db) && db.get_setting(ALLIANCE_SETTING).as_deref() != Some("0")
+}
+
+/// The Forever editions that hold KFIRE Guilde, when the member wants it.
+pub fn guild_editions(db: &crate::db::Db) -> Vec<PathBuf> {
+    let _guard = SYNC.lock().unwrap_or_else(|e| e.into_inner());
+    if !supported() || !guild_enabled(db) {
+        return Vec::new();
+    }
+    targets(root(db).as_deref(), ascension_dir(db).as_deref())
+        .into_iter()
+        .filter(|(ed, _)| guild_addon::is_target(&ed.product))
+        .map(|(ed, _)| ed.dir)
+        .collect()
 }
 
 /// Installs (enabled) or removes Appel d'Alliance in the Forever targets.
