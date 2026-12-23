@@ -32,8 +32,12 @@ use crate::scanner::ScannerState;
 const PROTOCOL_VERSION: u64 = 1;
 const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(30);
 const HELLO_ACK_TIMEOUT: Duration = Duration::from_secs(10);
-/// Refresh the games catalog when older than this.
+/// Refresh the games catalog when older than this, even if the server never
+/// said it changed (a server older than catalog versions).
 const CATALOG_MAX_AGE: Duration = Duration::from_secs(24 * 3600);
+/// After a `catalog_changed` notice, download within this window, at a random
+/// moment: the whole guild must not fetch 2 MB at the same second.
+const CATALOG_CHANGED_SPREAD_MS: u64 = 60_000;
 
 /// Updates surfaced to the UI layer (lib.rs forwards them as Tauri events).
 /// Each update is attributed to the server it came from.
@@ -197,7 +201,8 @@ impl WsTask {
             return ServeEnd::ConnectFailed(e.to_string());
         }
 
-        match tokio::time::timeout(HELLO_ACK_TIMEOUT, stream.next()).await {
+        // The catalog version the server announces (absent on older servers).
+        let catalog_version = match tokio::time::timeout(HELLO_ACK_TIMEOUT, stream.next()).await {
             Ok(Some(Ok(Message::Text(txt)))) => {
                 let env: Envelope = match serde_json::from_str(&txt) {
                     Ok(env) => env,
@@ -206,9 +211,10 @@ impl WsTask {
                 if env.r#type != "hello_ack" {
                     return ServeEnd::ConnectFailed(format!("expected hello_ack, got {}", env.r#type));
                 }
+                catalog_version_of(&env.payload)
             }
             Ok(_) | Err(_) => return ServeEnd::ConnectFailed("no hello_ack".into()),
-        }
+        };
         log::info!("ws[{}]: connected to {url}", self.server_id);
         self.status("connected", "");
 
@@ -227,7 +233,7 @@ impl WsTask {
         }
 
         // --- catalog refresh (uses the still-fresh access token) -------------
-        self.maybe_sync_catalog(api, access).await;
+        self.maybe_sync_catalog(api, access, catalog_version.as_deref()).await;
 
         // --- re-announce running games (server dedups open sessions) ---------
         for slug in self.scanner.running_for(&self.server_id) {
@@ -244,6 +250,8 @@ impl WsTask {
         // --- main loop --------------------------------------------------------
         let mut heartbeat = tokio::time::interval(HEARTBEAT_INTERVAL);
         heartbeat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        // A catalog_changed notice waiting for its download moment.
+        let mut catalog_due: Option<(tokio::time::Instant, String)> = None;
 
         loop {
             tokio::select! {
@@ -268,6 +276,16 @@ impl WsTask {
                         }
                     }
                 }
+                _ = async {
+                    match &catalog_due {
+                        Some((at, _)) => tokio::time::sleep_until(*at).await,
+                        None => std::future::pending().await,
+                    }
+                } => {
+                    if let Some((_, version)) = catalog_due.take() {
+                        self.maybe_sync_catalog(api, access, Some(&version)).await;
+                    }
+                }
                 _ = heartbeat.tick() => {
                     let msg = envelope("heartbeat", json!({}));
                     if stream.send(Message::Text(msg.into())).await.is_err() {
@@ -276,7 +294,15 @@ impl WsTask {
                 }
                 incoming = stream.next() => {
                     match incoming {
-                        Some(Ok(Message::Text(txt))) => self.handle_incoming(&txt),
+                        Some(Ok(Message::Text(txt))) => {
+                            if let Some(version) = self.handle_incoming(&txt) {
+                                let wait = rand::rng().random_range(0..CATALOG_CHANGED_SPREAD_MS);
+                                catalog_due = Some((
+                                    tokio::time::Instant::now() + Duration::from_millis(wait),
+                                    version,
+                                ));
+                            }
+                        }
                         Some(Ok(Message::Ping(_) | Message::Pong(_))) => {}
                         Some(Ok(Message::Close(frame))) => {
                             return ServeEnd::Dropped(format!("server closed: {frame:?}"));
@@ -290,9 +316,11 @@ impl WsTask {
         }
     }
 
-    fn handle_incoming(&self, txt: &str) {
+    /// Handles a server message; returns the new catalog version when the
+    /// server announced that the games catalog changed.
+    fn handle_incoming(&self, txt: &str) -> Option<String> {
         let Ok(env) = serde_json::from_str::<Envelope>(txt) else {
-            return;
+            return None;
         };
         match env.r#type.as_str() {
             "presence_update" => {
@@ -301,10 +329,12 @@ impl WsTask {
                     update: env.payload,
                 });
             }
+            "catalog_changed" => return catalog_version_of(&env.payload),
             "error" => log::warn!("ws[{}]: server error notice: {}", self.server_id, env.payload),
             // Unknown types ignored for forward compatibility.
             _ => {}
         }
+        None
     }
 
     /// Sends every queued event for this server in order, deleting each once sent.
@@ -319,10 +349,13 @@ impl WsTask {
         Ok(())
     }
 
-    /// Downloads this server's games catalog when missing or stale.
-    async fn maybe_sync_catalog(&self, api: &ApiClient, access: &str) {
+    /// Downloads this server's games catalog when missing, older than
+    /// CATALOG_MAX_AGE, or of another version than the one the server announced.
+    async fn maybe_sync_catalog(&self, api: &ApiClient, access: &str, server_version: Option<&str>) {
         let key = format!("games_synced_at:{}", self.server_id);
-        let stale = match self.db.get_setting(&key) {
+        let version_key = format!("games_version:{}", self.server_id);
+        let outdated = catalog_outdated(server_version, self.db.get_setting(&version_key).as_deref());
+        let stale = outdated || match self.db.get_setting(&key) {
             None => true,
             Some(ts) => chrono::DateTime::parse_from_rfc3339(&ts)
                 .map(|t| {
@@ -360,6 +393,9 @@ impl WsTask {
                 self.scanner.load_catalog(&self.db.load_games());
                 self.scanner.reload_ignored(&self.db.list_ignored());
                 self.db.set_setting(&key, &chrono::Utc::now().to_rfc3339());
+                if let Some(v) = server_version {
+                    self.db.set_setting(&version_key, v);
+                }
                 log::info!(
                     "ws[{}]: games catalog synced ({} games)",
                     self.server_id,
@@ -388,6 +424,21 @@ struct Envelope {
     r#type: String,
     #[serde(default)]
     payload: serde_json::Value,
+}
+
+/// The `catalog_version` of a hello_ack or catalog_changed payload.
+fn catalog_version_of(payload: &serde_json::Value) -> Option<String> {
+    payload
+        .get("catalog_version")
+        .and_then(|v| v.as_str())
+        .filter(|v| !v.is_empty())
+        .map(str::to_string)
+}
+
+/// Whether the cached catalog differs from the one the server announces. A
+/// server that announces nothing leaves the decision to the 24 h age rule.
+fn catalog_outdated(server: Option<&str>, cached: Option<&str>) -> bool {
+    matches!(server, Some(s) if cached != Some(s))
 }
 
 fn envelope(typ: &str, payload: serde_json::Value) -> String {
@@ -438,6 +489,28 @@ fn reconnect_detail(reason: &str) -> String {
 mod tests {
     use super::reconnect_detail;
     use super::*;
+
+    #[test]
+    fn catalog_is_fetched_again_only_when_the_server_version_differs() {
+        // New version announced: fetch.
+        assert!(catalog_outdated(Some("abc"), Some("old")));
+        // Never stored (first run of 0.10.2): fetch once.
+        assert!(catalog_outdated(Some("abc"), None));
+        // Same version: nothing to download.
+        assert!(!catalog_outdated(Some("abc"), Some("abc")));
+        // Older server, no version: the 24 h rule decides.
+        assert!(!catalog_outdated(None, Some("abc")));
+        assert!(!catalog_outdated(None, None));
+    }
+
+    #[test]
+    fn catalog_version_is_read_from_hello_ack_and_catalog_changed() {
+        let ack = serde_json::json!({"protocol_version": 1, "catalog_version": "0123456789abcdef"});
+        assert_eq!(catalog_version_of(&ack).as_deref(), Some("0123456789abcdef"));
+        assert_eq!(catalog_version_of(&serde_json::json!({"protocol_version": 1})), None);
+        assert_eq!(catalog_version_of(&serde_json::json!({"catalog_version": ""})), None);
+        assert_eq!(catalog_version_of(&serde_json::json!({"catalog_version": 3})), None);
+    }
 
     #[test]
     fn reconnect_detail_includes_reason() {

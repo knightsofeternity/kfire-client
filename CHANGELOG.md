@@ -7,6 +7,16 @@ Release, so every version MUST have its own section here before it is tagged.
 The release build fails when one is missing, which is deliberate: publishing a
 version under the previous one's notes has already happened once.
 
+## 0.10.2
+
+- **New games are detected within a minute.** The client used to download
+  the list of detectable games once a day, even across restarts: a game added
+  on the server (Droidarium, for instance) stayed undetected for up to 24
+  hours. The server now announces a version of its list, and the client
+  downloads it again only when that version changes, on connecting or at a
+  random moment of the minute after the server announces a change. No extra
+  request otherwise; the 24 hour refresh stays for older servers.
+
 ## 0.10.1
 
 ### Appel d'Alliance 1.0.2
